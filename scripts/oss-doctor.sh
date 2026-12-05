@@ -236,8 +236,21 @@ else
       warn "sem consulta de rulesets (token sem escopo administration ou sem rulesets)"
     else
       MISSING_RS=0
-      for n in "Governança Principal Restrita" "Ramos de Release Protegidos" "Tags de Release Imutáveis" \
-               "Convenção de Nomes de Ramificação"; do
+      # O nome de cada ruleset vem do JSON, como no oss-enforce.sh: a cópia do projeto
+      # (.github/rulesets/) é a verdade; o asset da skill cobre o que falta. Um projeto que
+      # renomeou os rulesets (ex.: traduzidos) não aparece como EM FALTA.
+      rs_name() {
+        local src="$ROOT/.github/rulesets/$1"
+        [ -e "$src" ] || src="$SKILL_DIR/assets/rulesets/$1"
+        python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["name"])' "$src" 2>/dev/null
+      }
+      for f in regras-main.json regras-release.json regras-tags.json regras-nomes-de-branch.json; do
+        n="$(rs_name "$f")"
+        if [ -z "$n" ]; then
+          bad "ruleset $f sem campo \"name\" — sem identidade não é verificável"
+          MISSING_RS=$((MISSING_RS+1))
+          continue
+        fi
         if printf '%s\n' "$RULES" | grep -Fxq "$n"; then
           ok "ruleset ativo: $n"
         else
@@ -245,10 +258,12 @@ else
           MISSING_RS=$((MISSING_RS+1))
         fi
       done
-      if printf '%s\n' "$RULES" | grep -Fxq "Convenção de Mensagens de Commit"; then
-        ok "ruleset ativo: Convenção de Mensagens de Commit (metadata — Enterprise)"
+      nc="$(rs_name regras-commits.json)"
+      nc="${nc:-Convenção de Mensagens de Commit}"
+      if printf '%s\n' "$RULES" | grep -Fxq "$nc"; then
+        ok "ruleset ativo: $nc (metadata — Enterprise)"
       else
-        warn "sem ruleset \"Convenção de Mensagens de Commit\" — regras de metadata são GitHub Enterprise; o equivalente portátil (hook commit-msg + status check 'build') cobre a convenção"
+        warn "sem ruleset \"$nc\" — regras de metadata são GitHub Enterprise; o equivalente portátil (hook commit-msg + status check 'build') cobre a convenção"
       fi
       [ "$MISSING_RS" -gt 0 ] && info "Solução: bash $SKILL_DIR/scripts/oss-enforce.sh — cria e reconcilia os rulesets automaticamente"
     fi
